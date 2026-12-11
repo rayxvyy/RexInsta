@@ -92,6 +92,9 @@ class SettingsActivity : ComponentActivity() {
 
             // Feature Lab & App
             ToggleItem("Feature Lab & App", RexPrefs.FEATURE_LAB_ENABLED, "Enable MobileConfig Feature Lab", "Apply live MobileConfig overrides via MobileConfigOverridesTableHolder"),
+            ToggleItem("Feature Lab & App", "unlock_ig_dev_options", "Unlock IG Developer Options", "Enable Instagram's hidden internal Developer Options & Quick Experiments"),
+            ToggleItem("Feature Lab & App", "block_analytics", "Block Analytics & Telemetry", "Drop Falco, Loom & logging_client_events tracking beacons"),
+            ToggleItem("Feature Lab & App", "long_press_search_rex_menu", "Long-Press Search Tab → RexInsta", "Open RexInsta Quick Shortcuts by holding the Explore/Search tab"),
             ToggleItem("Feature Lab & App", RexPrefs.BIOMETRIC_APP_LOCK, "Biometric App Lock", "Require fingerprint/face/PIN unlock on launch"),
             ToggleItem("Feature Lab & App", RexPrefs.SAFE_MODE_ONCE, "Safe Mode (Disable All Hooks)", "Launch Instagram cleanly without RexInsta")
         )

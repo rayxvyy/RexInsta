@@ -9,6 +9,7 @@ import android.widget.TextView
 import com.rexinsta.android.core.dex.DexAnchorResolver
 import com.rexinsta.android.core.prefs.RexPrefs
 import com.rexinsta.android.core.theme.ThemePresetManager
+import com.rexinsta.android.core.ui.HomeShortcutPanel
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
@@ -82,7 +83,8 @@ object LookAndFeelHook {
         val hideExplore = RexPrefs.getBool(RexPrefs.HIDE_EXPLORE_TAB, false)
         val hideCreate = RexPrefs.getBool(RexPrefs.HIDE_CREATE_TAB, false)
         val messagesOnly = RexPrefs.getBool(RexPrefs.MESSAGES_ONLY_MODE, false)
-        if (!hideReels && !hideExplore && !hideCreate && !messagesOnly) return
+        val longPressSearch = RexPrefs.getBool("long_press_search_rex_menu", true)
+        if (!hideReels && !hideExplore && !hideCreate && !messagesOnly && !longPressSearch) return
 
         try {
             XposedHelpers.findAndHookMethod(
@@ -114,6 +116,13 @@ object LookAndFeelHook {
                         }
                         if (hideExplore && (idName.contains("search_tab", true) || idName.contains("explore_tab", true))) {
                             v.visibility = View.GONE
+                        } else if ((idName.contains("search_tab", true) || idName.contains("explore_tab", true)) &&
+                            RexPrefs.getBool("long_press_search_rex_menu", true)
+                        ) {
+                            v.setOnLongClickListener { view ->
+                                (view.context as? Activity)?.let { HomeShortcutPanel.show(it) }
+                                true
+                            }
                         }
                         if (hideCreate && idName.contains("creation_tab", true)) {
                             v.visibility = View.GONE

@@ -34,6 +34,10 @@ object DexAnchorResolver {
                 findFirstMethod(bridge, listOf("max_account_limit"), "multi_account_limit")
                 findFirstMethod(bridge, listOf("clip_duration"), "story_music_duration")
                 findFirstMethod(bridge, listOf("warm_start_refresh"), "hot_start_refresh")
+                findFirstMethod(bridge, listOf("is_employee", "InternalSettings"), "ig_dev_options")
+                findFirstMethod(bridge, listOf("logging_client_events"), "analytics_logger")
+                findFirstMethod(bridge, listOf("search_typeahead"), "search_results_adapter")
+                findFirstMethod(bridge, listOf("story_tray"), "story_tray_adapter")
             }
             saveCache(cacheFile, versionCode)
             XposedBridge.log("[RexInsta] Resolved & cached ${anchors.size} DexKit anchors for v$versionCode")

@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import com.rexinsta.android.core.dex.DexAnchorResolver
 import com.rexinsta.android.core.prefs.RexPrefs
 import com.rexinsta.android.hooks.ActionButtonsAndDownloadHook
+import com.rexinsta.android.hooks.AnalyticsBlockHook
+import com.rexinsta.android.hooks.DeveloperOptionsHook
 import com.rexinsta.android.hooks.FeedAndAdsHook
 import com.rexinsta.android.hooks.GeneralAndDeclutterHook
 import com.rexinsta.android.hooks.LookAndFeelHook
@@ -60,8 +62,10 @@ class RexInstaEntry : IXposedHookLoadPackage {
 
                     DexAnchorResolver.init(ctx, lpparam.appInfo.sourceDir, versionCode)
 
-                    // Register all 11 RexInsta hook modules
+                    // Register all 13 RexInsta hook modules
                     MobileConfigHook.install(cl, ctx)
+                    DeveloperOptionsHook.install(cl)
+                    AnalyticsBlockHook.install(cl)
                     GeneralAndDeclutterHook.install(cl)
                     SearchAndExploreHook.install(cl)
                     NotesHook.install(cl)

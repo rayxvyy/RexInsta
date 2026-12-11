@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -19,8 +20,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.rexinsta.android.core.filter.FeedFilterEngine
+import com.rexinsta.android.core.gallery.PrivateGalleryStore
 import com.rexinsta.android.core.mc.ParamsMapParser
 import com.rexinsta.android.core.prefs.RexPrefs
+import com.rexinsta.android.core.theme.FontsourceClient
+import com.rexinsta.android.core.theme.ThemePresetManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 data class ToggleItem(
@@ -44,6 +52,10 @@ class SettingsActivity : ComponentActivity() {
             ToggleItem("Instagram", RexPrefs.HIDE_SUGGESTED_POSTS, "Hide Suggested Posts", "Remove suggested-for-you units"),
             ToggleItem("Instagram", RexPrefs.HIDE_META_AI, "Hide Meta AI & Muse", "Remove Meta AI prompts and Muse cards"),
             ToggleItem("Instagram", RexPrefs.HIDE_SURVEYS_UPSELLS, "Hide Surveys & Upsells", "Remove surveys and upsell overlays"),
+            ToggleItem("Instagram", RexPrefs.FILTER_AI_POSTS, "Filter AI-Labeled Posts", "Hide posts labeled as AI-generated"),
+            ToggleItem("Instagram", RexPrefs.FILTER_PAID_PARTNERSHIPS, "Filter Paid Partnerships", "Hide branded content posts"),
+            ToggleItem("Instagram", RexPrefs.HIDE_WATCHED_STORIES, "Hide Watched Stories", "Remove already-seen stories from tray"),
+            ToggleItem("Instagram", RexPrefs.CLOSE_FRIENDS_STORIES_ONLY, "Close Friends Stories Only", "Show only Close Friends in story tray"),
             ToggleItem("Instagram", RexPrefs.KEEP_MY_PLACE, "Keep My Place", "Prevent hot-start refresh from jumping back to Home"),
             ToggleItem("Instagram", RexPrefs.CLEAN_SHARED_LINKS, "Clean Shared Links", "Strip l.instagram.com, igsh, fbclid & UTM params"),
             ToggleItem("Instagram", RexPrefs.UNLIMITED_ACCOUNTS, "Unlimited Accounts", "Bypass Instagram's logged-in account limit"),
@@ -53,6 +65,7 @@ class SettingsActivity : ComponentActivity() {
             ToggleItem("Reels & Media", RexPrefs.MAX_PHOTO_QUALITY, "Max Photo Quality", "Load full-resolution photos on any network"),
             ToggleItem("Reels & Media", RexPrefs.PLAY_MUTED_AUDIO, "Play Region-Muted Audio", "Play songs Instagram mutes in your region"),
             ToggleItem("Reels & Media", RexPrefs.START_VIDEOS_WITH_SOUND, "Start Videos With Sound", "Always unmute videos on start"),
+            ToggleItem("Reels & Media", RexPrefs.SILENT_CAMERA_SHUTTER, "Silent Camera Shutter", "Silence camera shutter sound"),
             ToggleItem("Reels & Media", RexPrefs.REELS_AUTO_SCROLL, "Reels Auto-Scroll", "Auto-advance reels, skipping ads & photos"),
             ToggleItem("Reels & Media", RexPrefs.REELS_PLAYBACK_PANEL, "Reels Playback Panel", "Show speed, seek, brightness, volume & PiP panel"),
             ToggleItem("Reels & Media", RexPrefs.DISABLE_AUTOPLAY, "Disable Video Autoplay", "Stop feed videos from auto-playing"),
@@ -63,6 +76,7 @@ class SettingsActivity : ComponentActivity() {
             ToggleItem("Privacy & Control", RexPrefs.DM_LOCAL_SEEN_ONLY, "Local DM Seen Only", "Read chats on-device without sending seen receipts"),
             ToggleItem("Privacy & Control", RexPrefs.DM_HIDE_TYPING, "Hide Typing Indicator", "Prevent sending typing status in DMs"),
             ToggleItem("Privacy & Control", RexPrefs.STORY_MUSIC_45S, "45s Story Music", "Unlock extended story music duration picker"),
+            ToggleItem("Privacy & Control", RexPrefs.GIPHY_LINK_PASTE, "Giphy Link Paste & Pinned GIFs", "Paste Giphy links in GIF search & pin favorites"),
             ToggleItem("Privacy & Control", RexPrefs.CONFIRM_LIKES, "Confirm Likes", "Ask or start undo timer before liking"),
             ToggleItem("Privacy & Control", RexPrefs.CONFIRM_FOLLOWS, "Confirm Follows", "Ask or start undo timer before following"),
             ToggleItem("Privacy & Control", RexPrefs.CONFIRM_USE_UNDO_TIMER, "Use Countdown Undo Timer", "3-second undo dialog instead of confirm alert"),
@@ -78,7 +92,7 @@ class SettingsActivity : ComponentActivity() {
 
             // Feature Lab & App
             ToggleItem("Feature Lab & App", RexPrefs.FEATURE_LAB_ENABLED, "Enable MobileConfig Feature Lab", "Apply live MobileConfig overrides via MobileConfigOverridesTableHolder"),
-            ToggleItem("Feature Lab & App", RexPrefs.BIOMETRIC_APP_LOCK, "Biometric App Lock", "Require fingerprint/face unlock on launch"),
+            ToggleItem("Feature Lab & App", RexPrefs.BIOMETRIC_APP_LOCK, "Biometric App Lock", "Require fingerprint/face/PIN unlock on launch"),
             ToggleItem("Feature Lab & App", RexPrefs.SAFE_MODE_ONCE, "Safe Mode (Disable All Hooks)", "Launch Instagram cleanly without RexInsta")
         )
 
@@ -102,12 +116,18 @@ class SettingsActivity : ComponentActivity() {
                             NavigationBarItem(
                                 selected = selectedTab == 1,
                                 onClick = { selectedTab = 1 },
-                                icon = { Icon(Icons.Default.Science, contentDescription = "Feature Lab") },
-                                label = { Text("Feature Lab") }
+                                icon = { Icon(Icons.Default.Palette, contentDescription = "Themes") },
+                                label = { Text("Themes") }
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 2,
                                 onClick = { selectedTab = 2 },
+                                icon = { Icon(Icons.Default.Science, contentDescription = "Feature Lab") },
+                                label = { Text("Lab") }
+                            )
+                            NavigationBarItem(
+                                selected = selectedTab == 3,
+                                onClick = { selectedTab = 3 },
                                 icon = { Icon(Icons.Default.Backup, contentDescription = "Backup") },
                                 label = { Text("Backup") }
                             )
@@ -117,8 +137,9 @@ class SettingsActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                         when (selectedTab) {
                             0 -> SettingsListTab(allItems, prefs)
-                            1 -> FeatureLabTab(this@SettingsActivity, prefs)
-                            2 -> BackupTab(this@SettingsActivity)
+                            1 -> ThemesAndGalleryTab(this@SettingsActivity)
+                            2 -> FeatureLabTab(this@SettingsActivity, prefs)
+                            3 -> BackupTab(this@SettingsActivity)
                         }
                     }
                 }
@@ -201,17 +222,89 @@ private fun SettingsListTab(
 }
 
 @Composable
+private fun ThemesAndGalleryTab(context: Context) {
+    val scope = rememberCoroutineScope()
+    val presets = remember { ThemePresetManager.builtInPresets() }
+    val galleryCount = remember { PrivateGalleryStore.listItems(context).size }
+    val todayStats = remember { FeedFilterEngine.getTodayStats() }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        item {
+            Text("Theme Presets", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        items(presets) { p ->
+            Surface(tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(14.dp)
+                ) {
+                    Text(p.name, modifier = Modifier.weight(1f))
+                    Button(onClick = {
+                        ThemePresetManager.saveActivePreset(context, p)
+                        Toast.makeText(context, "Applied ${p.name}", Toast.LENGTH_SHORT).show()
+                    }) { Text("Apply") }
+                }
+            }
+        }
+        item {
+            Text("Custom Fonts (Fontsource)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        items(FontsourceClient.POPULAR_FONTS) { (slug, label) ->
+            Surface(tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(14.dp)
+                ) {
+                    Text(label, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            val f = withContext(Dispatchers.IO) { FontsourceClient.downloadAndActivate(context, slug) }
+                            Toast.makeText(
+                                context,
+                                if (f != null) "Installed $label" else "Download failed",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }) { Text("Install") }
+                }
+            }
+        }
+        item {
+            Surface(tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text("Private Gallery: $galleryCount saved items", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Declutter Today: ${if (todayStats.isEmpty()) "0 items filtered yet" else todayStats.toString()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun FeatureLabTab(context: Context, prefs: android.content.SharedPreferences) {
     var pidInput by remember { mutableStateOf("") }
     var valInput by remember { mutableStateOf("true") }
+    var searchConfig by remember { mutableStateOf("") }
     var overridesRaw by remember {
         mutableStateOf(prefs.getString(RexPrefs.FEATURE_LAB_OVERRIDES_JSON, "{}") ?: "{}")
     }
     val configs = remember { ParamsMapParser.loadFromInstagramAssets(context) }
+    val matchingConfigs = remember(searchConfig, configs) {
+        if (searchConfig.isBlank()) configs.take(20)
+        else configs.filter { it.configId.toString().contains(searchConfig) || it.hexKey.contains(searchConfig, true) }.take(30)
+    }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "MobileConfig Feature Lab (${configs.size} config groups loaded from IG params_map.txt)",
+            "MobileConfig Feature Lab (${configs.size} config groups from params_map.txt)",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary
         )
@@ -255,12 +348,25 @@ private fun FeatureLabTab(context: Context, prefs: android.content.SharedPrefere
                 Toast.makeText(context, "Saved override for $pid", Toast.LENGTH_SHORT).show()
             },
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Add / Update Override")
-        }
-        Text("Active Overrides:", style = MaterialTheme.typography.labelMedium)
-        Surface(tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
-            Text(overridesRaw, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+        ) { Text("Add / Update Override") }
+
+        OutlinedTextField(
+            value = searchConfig,
+            onValueChange = { searchConfig = it },
+            label = { Text("Search config ID / hex key...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+            items(matchingConfigs) { c ->
+                Surface(tonalElevation = 1.dp, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Config #${c.configId} (${c.hexKey}) · ${c.paramSlots.size} slots",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
         }
     }
 }

@@ -7,9 +7,12 @@ import com.rexinsta.android.core.dex.DexAnchorResolver
 import com.rexinsta.android.core.prefs.RexPrefs
 import com.rexinsta.android.hooks.ActionButtonsAndDownloadHook
 import com.rexinsta.android.hooks.FeedAndAdsHook
+import com.rexinsta.android.hooks.GeneralAndDeclutterHook
 import com.rexinsta.android.hooks.LookAndFeelHook
 import com.rexinsta.android.hooks.MediaQualityHook
 import com.rexinsta.android.hooks.MobileConfigHook
+import com.rexinsta.android.hooks.ProfileAndSecurityHook
+import com.rexinsta.android.hooks.ReelsAndAudioHook
 import com.rexinsta.android.hooks.StoriesAndMessagesHook
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
@@ -18,7 +21,7 @@ import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 
 /**
- * RexInsta main Xposed / LSPosed / LSPatch entry point.
+ * RexInsta main Xposed / LSPosed / LSPatch entry point — wires all 9 modular hook suites.
  */
 class RexInstaEntry : IXposedHookLoadPackage {
     companion object {
@@ -55,14 +58,18 @@ class RexInstaEntry : IXposedHookLoadPackage {
 
                     DexAnchorResolver.init(ctx, lpparam.appInfo.sourceDir, versionCode)
 
+                    // Register all 9 RexInsta hook modules
                     MobileConfigHook.install(cl, ctx)
+                    GeneralAndDeclutterHook.install(cl)
                     MediaQualityHook.install(cl)
                     FeedAndAdsHook.install(cl)
+                    ReelsAndAudioHook.install(cl)
                     StoriesAndMessagesHook.install(cl)
                     LookAndFeelHook.install(cl, ctx)
                     ActionButtonsAndDownloadHook.install(cl, ctx)
+                    ProfileAndSecurityHook.install(cl)
 
-                    XposedBridge.log("[RexInsta] All Phase 1 modules active on IG versionCode=$versionCode")
+                    XposedBridge.log("[RexInsta] All 9 hook modules active on IG versionCode=$versionCode")
                 }
             }
         )

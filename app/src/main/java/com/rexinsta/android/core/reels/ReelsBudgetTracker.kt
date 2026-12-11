@@ -45,7 +45,7 @@ object ReelsBudgetTracker {
                     .setMessage("You've reached your $limitMin min Reels budget for today.")
                     .setPositiveButton("Take a Break") { d, _ ->
                         d.dismiss()
-                        activity.onBackPressedDispatcher.onBackPressed()
+                        activity.finish()
                     }
                     .setCancelable(false)
                     .show()

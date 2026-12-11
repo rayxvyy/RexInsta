@@ -1,20 +1,31 @@
 package com.rexinsta.android.hooks
 
+import android.app.Activity
+import android.view.View
+import android.view.ViewGroup
 import com.rexinsta.android.core.dex.DexAnchorResolver
 import com.rexinsta.android.core.filter.FeedFilterEngine
 import com.rexinsta.android.core.prefs.RexPrefs
+import com.rexinsta.android.core.ui.ConfirmActionGate
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 
 /**
- * Phase 2: Feed, Reels, Story Tray & Explore Ad/Content Filtering + Grid Feed + Pull-To-Refresh Confirm.
+ * Phase 2 + Wave A:
+ * - Feed, Reels, Story Tray & Explore Ad/Content Filtering
+ * - Grid feed layout toggle (converts home feed RecyclerView to multi-column grid)
+ * - Confirm pull-to-refresh (SwipeRefreshLayout gate via ConfirmActionGate)
+ * - Reorder / hide post buttons & counts (UFI bar customization)
  */
 object FeedAndAdsHook {
 
     fun install(cl: ClassLoader) {
         hookAdapterFiltering(cl)
         hookStoryTrayFiltering(cl)
+        hookConfirmPullToRefresh(cl)
+        hookGridFeedLayout(cl)
+        hookPostButtonsAndCounts()
     }
 
     private fun hookAdapterFiltering(cl: ClassLoader) {
@@ -65,6 +76,80 @@ object FeedAndAdsHook {
             })
         } catch (t: Throwable) {
             XposedBridge.log("[RexInsta][StoryTray] skip: ${t.message}")
+        }
+    }
+
+    private fun hookConfirmPullToRefresh(cl: ClassLoader) {
+        if (!RexPrefs.getBool("confirm_pull_to_refresh", false)) return
+        try {
+            val srl = XposedHelpers.findClass("androidx.swiperefreshlayout.widget.SwipeRefreshLayout", cl)
+            XposedBridge.hookAllMethods(srl, "setRefreshing", object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val refreshing = param.args.firstOrNull() as? Boolean ?: return
+                    if (!refreshing) return
+                    val view = param.thisObject as? View ?: return
+                    val act = view.context as? Activity ?: return
+                    param.result = null
+                    ConfirmActionGate.gate(act, "confirm_pull_to_refresh", "Refresh Feed?") {
+                        XposedBridge.invokeOriginalMethod(param.method, param.thisObject, param.args)
+                    }
+                }
+            })
+        } catch (t: Throwable) {
+            XposedBridge.log("[RexInsta][PTR] skip: ${t.message}")
+        }
+    }
+
+    private fun hookGridFeedLayout(cl: ClassLoader) {
+        if (!RexPrefs.getBool(RexPrefs.GRID_FEED_ENABLED, false)) return
+        try {
+            val rv = XposedHelpers.findClass("androidx.recyclerview.widget.RecyclerView", cl)
+            val glm = XposedHelpers.findClass("androidx.recyclerview.widget.GridLayoutManager", cl)
+            val spans = RexPrefs.getInt("grid_feed_columns", 2).coerceIn(2, 3)
+            XposedBridge.hookAllMethods(rv, "setLayoutManager", object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val view = param.thisObject as? View ?: return
+                    val resName = try { view.resources.getResourceEntryName(view.id) } catch (_: Throwable) { "" }
+                    if (resName.contains("feed", ignoreCase = true) && param.args[0]?.javaClass != glm) {
+                        val gridLm = XposedHelpers.newInstance(glm, view.context, spans)
+                        param.args[0] = gridLm
+                    }
+                }
+            })
+        } catch (t: Throwable) {
+            XposedBridge.log("[RexInsta][GridFeed] skip: ${t.message}")
+        }
+    }
+
+    private fun hookPostButtonsAndCounts() {
+        val hideCounts = RexPrefs.getBool("hide_post_counts", false)
+        val hideShare = RexPrefs.getBool("hide_post_share_btn", false)
+        val hideRepost = RexPrefs.getBool("hide_post_repost_btn", false)
+        if (!hideCounts && !hideShare && !hideRepost) return
+        try {
+            XposedHelpers.findAndHookMethod(
+                View::class.java,
+                "onAttachedToWindow",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val v = param.thisObject as? View ?: return
+                        val idName = try {
+                            if (v.id != View.NO_ID) v.resources.getResourceEntryName(v.id) else ""
+                        } catch (_: Throwable) { "" }
+                        if (hideCounts && (idName.contains("like_count", true) || idName.contains("comment_count", true))) {
+                            v.visibility = View.GONE
+                        }
+                        if (hideShare && idName.contains("row_feed_button_share", true)) {
+                            v.visibility = View.GONE
+                        }
+                        if (hideRepost && idName.contains("row_feed_button_repost", true)) {
+                            v.visibility = View.GONE
+                        }
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XposedBridge.log("[RexInsta][PostButtons] skip: ${t.message}")
         }
     }
 

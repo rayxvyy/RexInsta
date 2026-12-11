@@ -1,0 +1,10 @@
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+local.properties
+patched_out/
+tools/*.jar
+*.apk
+*.apkm

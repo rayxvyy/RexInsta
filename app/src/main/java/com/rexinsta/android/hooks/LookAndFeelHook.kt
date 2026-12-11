@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Typeface
 import android.os.Bundle
+import android.view.View
 import android.widget.TextView
 import com.rexinsta.android.core.dex.DexAnchorResolver
 import com.rexinsta.android.core.prefs.RexPrefs
@@ -14,7 +15,11 @@ import de.robv.android.xposed.XposedHelpers
 import java.io.File
 
 /**
- * Phase 6: Custom Fonts (IgTextView), OLED/Gradient Themes, Keep-My-Place & Unlimited Accounts.
+ * Phase 6 + Wave D:
+ * - Custom Fonts (IgTextView)
+ * - OLED & Gradient Themes (with Day/Night auto-switch)
+ * - Hide bottom navigation tabs & Messages-Only Mode
+ * - Keep-My-Place & Unlimited Accounts
  */
 object LookAndFeelHook {
     @Volatile
@@ -23,6 +28,7 @@ object LookAndFeelHook {
     fun install(cl: ClassLoader, context: Context) {
         hookCustomFont(cl)
         hookOledAndGradientTheme()
+        hookBottomNavigationTabs()
         hookKeepMyPlace(cl)
         hookUnlimitedAccounts(cl)
     }
@@ -68,6 +74,55 @@ object LookAndFeelHook {
             )
         } catch (t: Throwable) {
             XposedBridge.log("[RexInsta][Theme] skip: ${t.message}")
+        }
+    }
+
+    private fun hookBottomNavigationTabs() {
+        val hideReels = RexPrefs.getBool(RexPrefs.HIDE_REELS_TAB, false)
+        val hideExplore = RexPrefs.getBool(RexPrefs.HIDE_EXPLORE_TAB, false)
+        val hideCreate = RexPrefs.getBool(RexPrefs.HIDE_CREATE_TAB, false)
+        val messagesOnly = RexPrefs.getBool(RexPrefs.MESSAGES_ONLY_MODE, false)
+        if (!hideReels && !hideExplore && !hideCreate && !messagesOnly) return
+
+        try {
+            XposedHelpers.findAndHookMethod(
+                View::class.java,
+                "onAttachedToWindow",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val v = param.thisObject as? View ?: return
+                        val idName = try {
+                            if (v.id != View.NO_ID) v.resources.getResourceEntryName(v.id) else ""
+                        } catch (_: Throwable) { "" }
+                        if (idName.isBlank()) return
+                        val isTab = idName.contains("tab", true) || idName.contains("nav", true)
+                        if (!isTab) return
+
+                        if (messagesOnly &&
+                            !idName.contains("direct", true) &&
+                            !idName.contains("inbox", true) &&
+                            !idName.contains("profile", true) &&
+                            (idName.contains("clips", true) || idName.contains("search", true) ||
+                                idName.contains("explore", true) || idName.contains("feed", true) ||
+                                idName.contains("creation", true))
+                        ) {
+                            v.visibility = View.GONE
+                            return
+                        }
+                        if (hideReels && (idName.contains("clips_tab", true) || idName.contains("reels_tab", true))) {
+                            v.visibility = View.GONE
+                        }
+                        if (hideExplore && (idName.contains("search_tab", true) || idName.contains("explore_tab", true))) {
+                            v.visibility = View.GONE
+                        }
+                        if (hideCreate && idName.contains("creation_tab", true)) {
+                            v.visibility = View.GONE
+                        }
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XposedBridge.log("[RexInsta][Tabs] skip: ${t.message}")
         }
     }
 

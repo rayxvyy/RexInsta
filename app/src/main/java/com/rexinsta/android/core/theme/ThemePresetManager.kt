@@ -5,10 +5,13 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import com.rexinsta.android.core.prefs.RexPrefs
 import org.json.JSONObject
+import java.util.Calendar
 
 /**
- * Whole-app & per-tab Theme Preset engine:
- * OLED pure black, vertical gradients, accent color, font path, and shareable JSON presets.
+ * Phase 6 + Wave D:
+ * - Whole-app & per-tab OLED / gradient themes
+ * - Shareable JSON preset bundle export/import (app theme + font + day/night schedule)
+ * - Automatic Day/Night preset switching by time of day
  */
 object ThemePresetManager {
     data class ThemePreset(
@@ -21,6 +24,9 @@ object ThemePresetManager {
     )
 
     private const val KEY_ACTIVE_PRESET = "rex_active_theme_preset"
+    private const val KEY_DAY_PRESET = "rex_day_theme_preset"
+    private const val KEY_NIGHT_PRESET = "rex_night_theme_preset"
+    private const val KEY_AUTO_DAY_NIGHT = "rex_theme_auto_day_night"
 
     fun builtInPresets(): List<ThemePreset> = listOf(
         ThemePreset("OLED Pitch Black", oledBlack = true, Color.BLACK, Color.BLACK, Color.parseColor("#BB86FC")),
@@ -30,35 +36,39 @@ object ThemePresetManager {
     )
 
     fun saveActivePreset(context: Context, preset: ThemePreset) {
-        val json = JSONObject().apply {
-            put("name", preset.name)
-            put("oledBlack", preset.oledBlack)
-            put("gradientStart", preset.gradientStart)
-            put("gradientEnd", preset.gradientEnd)
-            put("accentColor", preset.accentColor)
-            put("fontPath", preset.fontPath)
-        }.toString()
         RexPrefs.modulePrefs(context).edit()
-            .putString(KEY_ACTIVE_PRESET, json)
+            .putString(KEY_ACTIVE_PRESET, serialize(preset))
             .putBoolean(RexPrefs.OLED_DARK_THEME, preset.oledBlack)
             .apply()
     }
 
+    fun setDayNightPresets(context: Context, day: ThemePreset, night: ThemePreset, enabled: Boolean) {
+        RexPrefs.modulePrefs(context).edit()
+            .putString(KEY_DAY_PRESET, serialize(day))
+            .putString(KEY_NIGHT_PRESET, serialize(night))
+            .putBoolean(KEY_AUTO_DAY_NIGHT, enabled)
+            .apply()
+    }
+
     fun getActivePreset(): ThemePreset {
+        if (RexPrefs.getBool(KEY_AUTO_DAY_NIGHT, false)) {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val isNight = hour >= 20 || hour < 7
+            val scheduled = RexPrefs.getString(if (isNight) KEY_NIGHT_PRESET else KEY_DAY_PRESET, "")
+            if (scheduled.isNotBlank()) return deserialize(scheduled)
+        }
         val raw = RexPrefs.getString(KEY_ACTIVE_PRESET, "")
-        if (raw.isBlank()) return builtInPresets().first()
+        return if (raw.isBlank()) builtInPresets().first() else deserialize(raw)
+    }
+
+    fun exportShareablePreset(preset: ThemePreset): String = serialize(preset)
+
+    fun importShareablePreset(context: Context, json: String): Boolean {
         return try {
-            val o = JSONObject(raw)
-            ThemePreset(
-                name = o.optString("name", "Custom"),
-                oledBlack = o.optBoolean("oledBlack", true),
-                gradientStart = o.optInt("gradientStart", Color.BLACK),
-                gradientEnd = o.optInt("gradientEnd", Color.BLACK),
-                accentColor = o.optInt("accentColor", Color.parseColor("#BB86FC")),
-                fontPath = o.optString("fontPath")
-            )
+            saveActivePreset(context, deserialize(json))
+            true
         } catch (_: Throwable) {
-            builtInPresets().first()
+            false
         }
     }
 
@@ -71,5 +81,26 @@ object ThemePresetManager {
                 intArrayOf(preset.gradientStart, preset.gradientEnd)
             )
         }
+    }
+
+    private fun serialize(p: ThemePreset): String = JSONObject().apply {
+        put("name", p.name)
+        put("oledBlack", p.oledBlack)
+        put("gradientStart", p.gradientStart)
+        put("gradientEnd", p.gradientEnd)
+        put("accentColor", p.accentColor)
+        put("fontPath", p.fontPath)
+    }.toString()
+
+    private fun deserialize(raw: String): ThemePreset {
+        val o = JSONObject(raw)
+        return ThemePreset(
+            name = o.optString("name", "Custom"),
+            oledBlack = o.optBoolean("oledBlack", true),
+            gradientStart = o.optInt("gradientStart", Color.BLACK),
+            gradientEnd = o.optInt("gradientEnd", Color.BLACK),
+            accentColor = o.optInt("accentColor", Color.parseColor("#BB86FC")),
+            fontPath = o.optString("fontPath")
+        )
     }
 }

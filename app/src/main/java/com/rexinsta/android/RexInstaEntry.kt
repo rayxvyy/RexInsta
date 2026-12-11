@@ -11,8 +11,10 @@ import com.rexinsta.android.hooks.GeneralAndDeclutterHook
 import com.rexinsta.android.hooks.LookAndFeelHook
 import com.rexinsta.android.hooks.MediaQualityHook
 import com.rexinsta.android.hooks.MobileConfigHook
+import com.rexinsta.android.hooks.NotesHook
 import com.rexinsta.android.hooks.ProfileAndSecurityHook
 import com.rexinsta.android.hooks.ReelsAndAudioHook
+import com.rexinsta.android.hooks.SearchAndExploreHook
 import com.rexinsta.android.hooks.StoriesAndMessagesHook
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
@@ -21,7 +23,7 @@ import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 
 /**
- * RexInsta main Xposed / LSPosed / LSPatch entry point — wires all 9 modular hook suites.
+ * RexInsta main Xposed / LSPosed / LSPatch entry point — wires all 11 modular hook suites.
  */
 class RexInstaEntry : IXposedHookLoadPackage {
     companion object {
@@ -58,9 +60,11 @@ class RexInstaEntry : IXposedHookLoadPackage {
 
                     DexAnchorResolver.init(ctx, lpparam.appInfo.sourceDir, versionCode)
 
-                    // Register all 9 RexInsta hook modules
+                    // Register all 11 RexInsta hook modules
                     MobileConfigHook.install(cl, ctx)
                     GeneralAndDeclutterHook.install(cl)
+                    SearchAndExploreHook.install(cl)
+                    NotesHook.install(cl)
                     MediaQualityHook.install(cl)
                     FeedAndAdsHook.install(cl)
                     ReelsAndAudioHook.install(cl)
@@ -69,7 +73,7 @@ class RexInstaEntry : IXposedHookLoadPackage {
                     ActionButtonsAndDownloadHook.install(cl, ctx)
                     ProfileAndSecurityHook.install(cl)
 
-                    XposedBridge.log("[RexInsta] All 9 hook modules active on IG versionCode=$versionCode")
+                    XposedBridge.log("[RexInsta] All 11 hook modules active on IG versionCode=$versionCode")
                 }
             }
         )

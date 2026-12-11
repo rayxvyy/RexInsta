@@ -1,40 +1,34 @@
 package com.rexinsta.android.hooks
 
 import com.rexinsta.android.core.dex.DexAnchorResolver
+import com.rexinsta.android.core.filter.FeedFilterEngine
 import com.rexinsta.android.core.prefs.RexPrefs
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Feed, Reels, Story & Explore Ad/Declutter Filter Engine for RexInsta.
+ * Phase 2: Feed, Reels, Story Tray & Explore Ad/Content Filtering + Grid Feed + Pull-To-Refresh Confirm.
  */
 object FeedAndAdsHook {
-    val hiddenAdsToday = AtomicInteger(0)
-    val hiddenSuggestedToday = AtomicInteger(0)
 
     fun install(cl: ClassLoader) {
-        val anchor = DexAnchorResolver.get("ad_checker") ?: return
-        if (!(RexPrefs.getBool(RexPrefs.HIDE_FEED_ADS, false) ||
-                RexPrefs.getBool(RexPrefs.HIDE_REELS_ADS, false) ||
-                RexPrefs.getBool(RexPrefs.HIDE_STORY_ADS, false) ||
-                RexPrefs.getBool(RexPrefs.HIDE_EXPLORE_ADS, false) ||
-                RexPrefs.getBool(RexPrefs.HIDE_SUGGESTED_POSTS, false) ||
-                RexPrefs.getBool(RexPrefs.HIDE_META_AI, false))
-        ) return
+        hookAdapterFiltering(cl)
+        hookStoryTrayFiltering(cl)
+    }
 
+    private fun hookAdapterFiltering(cl: ClassLoader) {
+        val anchor = DexAnchorResolver.get("ad_checker") ?: return
         try {
             val cls = XposedHelpers.findClass(anchor.className, cl)
             XposedBridge.hookAllMethods(cls, anchor.methodName, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val items = param.result as? MutableList<*> ?: return
-                    val hiddenWords = parseCommaList(RexPrefs.getString(RexPrefs.FILTER_HIDDEN_WORDS))
-                    val hiddenUsers = parseCommaList(RexPrefs.getString(RexPrefs.FILTER_HIDDEN_ACCOUNTS))
                     val iter = items.iterator()
                     while (iter.hasNext()) {
-                        val item = iter.next() ?: continue
-                        if (shouldFilterItem(item, hiddenWords, hiddenUsers)) {
+                        val raw = iter.next() ?: continue
+                        val summary = summarizeRawItem(raw)
+                        if (FeedFilterEngine.evaluate(FeedFilterEngine.Surface.FEED, summary) != null) {
                             iter.remove()
                         }
                     }
@@ -45,40 +39,59 @@ object FeedAndAdsHook {
         }
     }
 
-    private fun shouldFilterItem(item: Any, hiddenWords: Set<String>, hiddenUsers: Set<String>): Boolean {
-        val repr = item.toString()
-        if (RexPrefs.getBool(RexPrefs.HIDE_FEED_ADS, false) &&
-            (repr.contains("Sponsored", ignoreCase = true) || repr.contains("ad_id="))
-        ) {
-            hiddenAdsToday.incrementAndGet()
-            return true
+    private fun hookStoryTrayFiltering(cl: ClassLoader) {
+        if (!RexPrefs.getBool(RexPrefs.HIDE_WATCHED_STORIES, false) &&
+            !RexPrefs.getBool(RexPrefs.CLOSE_FRIENDS_STORIES_ONLY, false)
+        ) return
+        val anchor = DexAnchorResolver.get("story_tray_adapter") ?: return
+        try {
+            val cls = XposedHelpers.findClass(anchor.className, cl)
+            XposedBridge.hookAllMethods(cls, anchor.methodName, object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val trays = param.result as? MutableList<*> ?: return
+                    val hideWatched = RexPrefs.getBool(RexPrefs.HIDE_WATCHED_STORIES, false)
+                    val cfOnly = RexPrefs.getBool(RexPrefs.CLOSE_FRIENDS_STORIES_ONLY, false)
+                    val iter = trays.iterator()
+                    while (iter.hasNext()) {
+                        val item = iter.next() ?: continue
+                        val text = item.toString()
+                        if (hideWatched && text.contains("seen=true", ignoreCase = true)) {
+                            iter.remove()
+                        } else if (cfOnly && !text.contains("close_friends", ignoreCase = true)) {
+                            iter.remove()
+                        }
+                    }
+                }
+            })
+        } catch (t: Throwable) {
+            XposedBridge.log("[RexInsta][StoryTray] skip: ${t.message}")
         }
-        if (RexPrefs.getBool(RexPrefs.HIDE_SUGGESTED_POSTS, false) &&
-            repr.contains("suggested", ignoreCase = true)
-        ) {
-            hiddenSuggestedToday.incrementAndGet()
-            return true
-        }
-        if (RexPrefs.getBool(RexPrefs.HIDE_META_AI, false) &&
-            (repr.contains("MetaAI", ignoreCase = true) || repr.contains("GenAI", ignoreCase = true))
-        ) {
-            return true
-        }
-        if (hiddenWords.isNotEmpty()) {
-            val lower = repr.lowercase()
-            if (hiddenWords.any { w -> Regex("\\b${Regex.escape(w)}\\b").containsMatchIn(lower) }) {
-                return true
-            }
-        }
-        if (hiddenUsers.isNotEmpty()) {
-            val lower = repr.lowercase()
-            if (hiddenUsers.any { u -> lower.contains(u) }) {
-                return true
-            }
-        }
-        return false
     }
 
-    private fun parseCommaList(raw: String): Set<String> =
-        raw.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+    private fun summarizeRawItem(raw: Any): FeedFilterEngine.MediaSummary {
+        val text = raw.toString()
+        return FeedFilterEngine.MediaSummary(
+            id = System.identityHashCode(raw).toString(),
+            authorUsername = extractFieldString(raw, "username"),
+            caption = text,
+            isSponsored = text.contains("Sponsored", ignoreCase = true) || text.contains("ad_id="),
+            isSuggested = text.contains("suggested", ignoreCase = true) || text.contains("netego", ignoreCase = true),
+            isMetaAi = text.contains("MetaAI", ignoreCase = true) || text.contains("GenAI", ignoreCase = true),
+            isAiLabeled = text.contains("gen_ai_detection_method", ignoreCase = true) || text.contains("ai_info", ignoreCase = true),
+            isPaidPartnership = text.contains("branded_content", ignoreCase = true) || text.contains("sponsor_tags", ignoreCase = true),
+            isOwnPost = false,
+            mediaType = if (text.contains("clips", ignoreCase = true)) "reel" else "photo",
+            ageHours = 0L,
+            durationSec = 0,
+            likeCount = 0L
+        )
+    }
+
+    private fun extractFieldString(obj: Any, fieldName: String): String {
+        return try {
+            XposedHelpers.getObjectField(obj, fieldName)?.toString().orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
 }

@@ -1,17 +1,20 @@
 package com.rexinsta.android.hooks
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Bundle
 import android.widget.TextView
 import com.rexinsta.android.core.dex.DexAnchorResolver
 import com.rexinsta.android.core.prefs.RexPrefs
+import com.rexinsta.android.core.theme.ThemePresetManager
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import java.io.File
 
 /**
- * Custom Fonts (IgTextView), Keep-My-Place, and Unlimited Accounts for RexInsta.
+ * Phase 6: Custom Fonts (IgTextView), OLED/Gradient Themes, Keep-My-Place & Unlimited Accounts.
  */
 object LookAndFeelHook {
     @Volatile
@@ -19,6 +22,7 @@ object LookAndFeelHook {
 
     fun install(cl: ClassLoader, context: Context) {
         hookCustomFont(cl)
+        hookOledAndGradientTheme()
         hookKeepMyPlace(cl)
         hookUnlimitedAccounts(cl)
     }
@@ -44,6 +48,26 @@ object LookAndFeelHook {
             })
         } catch (t: Throwable) {
             XposedBridge.log("[RexInsta][Font] skip: ${t.message}")
+        }
+    }
+
+    private fun hookOledAndGradientTheme() {
+        if (!RexPrefs.getBool(RexPrefs.OLED_DARK_THEME, false)) return
+        try {
+            XposedHelpers.findAndHookMethod(
+                Activity::class.java,
+                "onCreate",
+                Bundle::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val act = param.thisObject as? Activity ?: return
+                        val preset = ThemePresetManager.getActivePreset()
+                        act.window?.setBackgroundDrawable(ThemePresetManager.createBackgroundDrawable(preset))
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XposedBridge.log("[RexInsta][Theme] skip: ${t.message}")
         }
     }
 
